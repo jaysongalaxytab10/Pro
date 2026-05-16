@@ -1,0 +1,1499 @@
+import React, { useState, useMemo, useCallback } from 'react';
+import { 
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend, ResponsiveContainer, LabelList
+} from 'recharts';
+import { UploadCloud, FileSpreadsheet, AlertCircle, RefreshCw, TrendingUp, Target, DollarSign, AlertTriangle, Building2, TrendingDown, Star, PhoneCall, CheckCircle, ChevronRight, ChevronDown, ChevronUp, Clock, CalendarDays, Store, Layers, FileText, Lock, Key, Printer, Loader2 } from 'lucide-react';
+
+// --- Utility Functions ---
+
+// Robust CSV parser
+const parseCSVLine = (text) => {
+  let ret = [];
+  let inQuote = false;
+  let value = '';
+  for (let i = 0; i < text.length; i++) {
+    let char = text[i];
+    if (inQuote) {
+      if (char === '"') {
+        if (i < text.length - 1 && text[i + 1] === '"') {
+          value += '"';
+          i++;
+        } else {
+          inQuote = false;
+        }
+      } else {
+        value += char;
+      }
+    } else {
+      if (char === '"') {
+        inQuote = true;
+      } else if (char === ',') {
+        ret.push(value.trim());
+        value = '';
+      } else {
+        value += char;
+      }
+    }
+  }
+  ret.push(value.trim());
+  return ret;
+};
+
+const cleanNumber = (val) => {
+  if (!val || val === '-' || val === undefined || val === null) return 0;
+  const stringVal = val.toString().replace(/,/g, '').replace(/"/g, '').replace(/%/g, '').trim();
+  const parsed = parseFloat(stringVal);
+  return isNaN(parsed) ? 0 : parsed;
+};
+
+const formatCurrency = (val) => {
+  return new Intl.NumberFormat('en-MY', { style: 'currency', currency: 'MYR' }).format(val);
+};
+
+const formatNumber = (val) => {
+  return new Intl.NumberFormat('en-MY', { maximumFractionDigits: 0 }).format(val);
+};
+
+const formatPercent = (val, dec = 1) => {
+  const num = parseFloat(val);
+  return isNaN(num) ? (0).toFixed(dec) : num.toFixed(dec);
+};
+
+const TARGET_DISTRIBUTORS = ['kian seng', 'hong huat', 'sincerely kuantan', 'sincerely mentakab', 'sincerely - kuantan', 'sincerely - mentakab', 'ang kim lin'];
+
+// Analysis Logic
+const getSalesmanAnalysis = (achievement, balance, callRate) => {
+  let analysis = { text: "", color: "", bg: "", icon: null };
+  const hasCR = callRate !== undefined && callRate !== null && !isNaN(parseFloat(callRate));
+  const crVal = hasCR ? parseFloat(callRate) : 0;
+  const callRateText = hasCR ? ` (CR: ${crVal.toFixed(0)}%)` : "";
+
+  if (achievement >= 100) {
+    analysis = {
+      text: `Target Achieved! Excellent performance.${callRateText}`,
+      color: "text-emerald-700",
+      bg: "bg-emerald-100",
+      icon: <Star size={14} className="mr-1 text-emerald-600" />
+    };
+  } else if (achievement >= 80) {
+    analysis = {
+      text: `On track. Needs RM ${formatNumber(balance)} to hit target.${callRateText}`,
+      color: "text-blue-700",
+      bg: "bg-blue-100",
+      icon: <TrendingUp size={14} className="mr-1 text-blue-600" />
+    };
+  } else if (achievement >= 50) {
+     if (hasCR && crVal < 50) {
+        analysis = {
+            text: `Average pace. Low Call Rate! Push for RM ${formatNumber(balance)} gap.`,
+            color: "text-amber-700",
+            bg: "bg-amber-100",
+            icon: <PhoneCall size={14} className="mr-1 text-amber-600" />
+        }
+     } else {
+        analysis = {
+          text: `Average pace. Gap of RM ${formatNumber(balance)}.${callRateText}`,
+          color: "text-amber-700",
+          bg: "bg-amber-100",
+          icon: <TrendingUp size={14} className="mr-1 text-amber-600" />
+        };
+     }
+  } else {
+    if (hasCR && crVal < 30) {
+        analysis = {
+            text: `Critical Call Rate! Urgent push needed for RM ${formatNumber(balance)}.`,
+            color: "text-rose-700",
+            bg: "bg-rose-100",
+            icon: <PhoneCall size={14} className="mr-1 text-rose-600" />
+        }
+    } else {
+        analysis = {
+          text: `Falling behind. Needs urgent push of RM ${formatNumber(balance)}.${callRateText}`,
+          color: "text-rose-700",
+          bg: "bg-rose-100",
+          icon: <TrendingDown size={14} className="mr-1 text-rose-600" />
+        };
+    }
+  }
+  return analysis;
+};
+
+// Custom Progress Bar Component
+const AchievementBar = ({ target, sales, balance }) => {
+    const achPercent = target > 0 ? (sales / target) * 100 : (sales > 0 ? 100 : 0);
+
+    return (
+        <div className="w-full min-w-[150px] flex flex-col justify-center">
+            <div className="flex justify-between items-end mb-1.5">
+                <span className={`text-[12px] font-bold ${achPercent >= 100 ? 'text-emerald-600' : achPercent >= 50 ? 'text-blue-600' : 'text-amber-600'}`}>
+                    {formatPercent(achPercent, 1)}%
+                </span>
+                <span className="text-[10px] font-bold text-rose-500 uppercase tracking-wider bg-rose-50 border border-rose-100 px-1.5 py-0.5 rounded-md shadow-sm">
+                    Bal: RM {formatNumber(balance)}
+                </span>
+            </div>
+            <div className="relative w-full h-2.5 bg-slate-200 rounded-full overflow-hidden shadow-inner">
+                <div 
+                    className={`absolute top-0 left-0 h-full rounded-full transition-all duration-500 ${achPercent >= 100 ? 'bg-gradient-to-r from-emerald-400 to-emerald-500' : achPercent >= 50 ? 'bg-gradient-to-r from-blue-400 to-blue-500' : 'bg-gradient-to-r from-amber-400 to-amber-500'}`}
+                    style={{ width: `${Math.min(achPercent, 100)}%` }}
+                />
+            </div>
+        </div>
+    );
+};
+
+
+// --- Main Component ---
+
+export default function App() {
+  // Authentication State
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [password, setPassword] = useState('');
+  const [loginError, setLoginError] = useState(false);
+
+  // Print State
+  const [isPrinting, setIsPrinting] = useState(false);
+
+  // State to hold raw file text before processing
+  const [rawFiles, setRawFiles] = useState({ sales: null, callRate: null, main: null, outlet: null, dsg: null, ucm: null });
+
+  // State to hold processed data
+  const [salesData, setSalesData] = useState(null);
+  const [callRateData, setCallRateData] = useState(null);
+  const [mainData, setMainData] = useState(null);
+  const [outletData, setOutletData] = useState(null);
+  const [dsgData, setDsgData] = useState(null);
+  const [ucmData, setUcmData] = useState(null);
+  const [showDashboard, setShowDashboard] = useState(false);
+
+  const [error, setError] = useState({ sales: null, callRate: null, main: null, outlet: null, dsg: null, ucm: null, general: null });
+  const [isDragging, setIsDragging] = useState({ sales: false, callRate: false, main: false, outlet: false, dsg: false, ucm: false });
+  const [activeDistributors, setActiveDistributors] = useState([]);
+  const [expandedRows, setExpandedRows] = useState({});
+
+  // Version Control
+  const APP_VERSION = "1.20";
+  
+  // Date & MTD Calculations
+  const today = useMemo(() => new Date(), []);
+  const currentDay = today.getDate();
+  const daysInMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
+  const mtdPercent = (currentDay / daysInMonth) * 100;
+
+  const [currentTime] = useState(today.toLocaleString('en-US', {
+    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit'
+  }));
+
+  // --- Handlers ---
+  const handleLogin = (e) => {
+    e.preventDefault();
+    if (password === 'Jayson123') {
+      setIsAuthenticated(true);
+      setLoginError(false);
+    } else {
+      setLoginError(true);
+    }
+  };
+
+  const handlePrint = () => {
+    setIsPrinting(true);
+    if (window.html2pdf) {
+      generatePDF();
+    } else {
+      const script = document.createElement('script');
+      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+      script.onload = () => generatePDF();
+      document.body.appendChild(script);
+    }
+  };
+
+  const generatePDF = () => {
+    const element = document.getElementById('dashboard-content');
+    const opt = {
+      margin:       0.3,
+      filename:     `Jayson_Dashboard_${new Date().toISOString().split('T')[0]}.pdf`,
+      image:        { type: 'jpeg', quality: 0.98 },
+      html2canvas:  { scale: 2, useCORS: true, logging: false },
+      jsPDF:        { unit: 'in', format: 'a3', orientation: 'landscape' },
+      pagebreak:    { mode: ['css', 'legacy'] } // Enables CSS page-break rules
+    };
+    
+    window.html2pdf().set(opt).from(element).save().then(() => {
+       setIsPrinting(false);
+    }).catch(err => {
+       console.error("PDF generation failed:", err);
+       setIsPrinting(false);
+    });
+  };
+
+  // --- File Parsing Logic ---
+  const processAllFiles = () => {
+    setError({ sales: null, callRate: null, main: null, outlet: null, dsg: null, ucm: null, general: null });
+    let hasError = false;
+
+    if (!rawFiles.sales) {
+      setError(prev => ({ ...prev, general: "Achievement by ESR file is required." }));
+      return;
+    }
+
+    // 1. Parse Sales File (Required)
+    try {
+      const lines = rawFiles.sales.split('\n');
+      const headerIdx = lines.findIndex(l => l.includes('Region,Distributor,Profile No'));
+      if (headerIdx === -1) throw new Error("Invalid format in Sales file.");
+
+      const headers = parseCSVLine(lines[headerIdx]);
+      const data = [];
+      const availableDistributors = new Set();
+
+      for (let i = headerIdx + 1; i < lines.length; i++) {
+        if (!lines[i].trim()) continue;
+        const row = parseCSVLine(lines[i]);
+        if (row.length < 5) continue; // Forgiving row length check
+
+        const obj = {};
+        headers.forEach((h, idx) => { obj[h] = row[idx]; });
+        if (obj['Brand'] && obj['Brand'].toLowerCase().includes('subtotal')) continue;
+
+        const target = cleanNumber(obj['Target Value']);
+        const sales = cleanNumber(obj['Gross(-Return Sales)']);
+        const distributor = obj['Distributor'] || 'Unknown';
+
+        availableDistributors.add(distributor);
+        data.push({
+          Distributor: distributor, Salesman: obj['Profile No'] || 'Unknown', Brand: obj['Brand'] || 'Unknown',
+          Target: target, Sales: sales, Balance: (target - sales) > 0 ? target - sales : 0
+        });
+      }
+
+      const matchedDistributors = Array.from(availableDistributors).filter(d => 
+        TARGET_DISTRIBUTORS.some(target => d.toLowerCase().includes(target))
+      );
+
+      setSalesData(data);
+      setActiveDistributors(matchedDistributors.length > 0 ? matchedDistributors : Array.from(availableDistributors));
+    } catch (err) {
+      console.error(err);
+      setError(prev => ({ ...prev, sales: "Error parsing Sales file." }));
+      hasError = true;
+    }
+
+    // 2. Parse Call Rate File (Optional)
+    if (rawFiles.callRate && !hasError) {
+      try {
+        const lines = rawFiles.callRate.split('\n');
+        const headerIdx = lines.findIndex(l => l.includes('Region,Distributor,Sales Route Code'));
+        if (headerIdx === -1) throw new Error("Invalid format in Call Rate file.");
+
+        const headers = parseCSVLine(lines[headerIdx]);
+        const data = {};
+
+        for (let i = headerIdx + 1; i < lines.length; i++) {
+          if (!lines[i].trim()) continue;
+          const row = parseCSVLine(lines[i]);
+          if (row.length < 5) continue; // Forgiving row check
+
+          const obj = {};
+          headers.forEach((h, idx) => { obj[h] = row[idx]; });
+
+          const salesmanCode = obj['Sales Route Code (CRO)'];
+          const targetStoreCoverage = cleanNumber(obj['Target Store Coverage']);
+          const actualVisited = cleanNumber(obj['Actual Visited Store + NSV']);
+          
+          let callRatePercent = undefined;
+          const percentColIdx = headers.findIndex((h, idx) => h === '%' && idx > headers.indexOf('Actual Visited Store + NSV'));
+          
+          if (percentColIdx !== -1) {
+               const parsedCr = cleanNumber(row[percentColIdx]);
+               if (!isNaN(parsedCr)) callRatePercent = parsedCr;
+          } else if (targetStoreCoverage > 0) {
+               callRatePercent = (actualVisited / targetStoreCoverage) * 100;
+          }
+
+          if (salesmanCode) {
+              data[salesmanCode] = { targetCoverage: targetStoreCoverage, actualVisited: actualVisited, callRate: callRatePercent };
+          }
+        }
+        setCallRateData(data);
+      } catch (err) {
+        console.error(err);
+        setError(prev => ({ ...prev, callRate: "Error parsing Call Rate file." }));
+      }
+    }
+
+    // 3. Parse Main Dashboard File (Optional)
+    if (rawFiles.main && !hasError) {
+      try {
+        const lines = rawFiles.main.split('\n');
+        let brandRowIdx = -1;
+        for (let i = 0; i < 15; i++) {
+          if (lines[i] && lines[i].includes('MAMY POKO') && lines[i].includes('PET PET')) {
+            brandRowIdx = i; break;
+          }
+        }
+        if (brandRowIdx === -1) throw new Error("Could not find Brand headers in Main file.");
+
+        const brandRow = parseCSVLine(lines[brandRowIdx]);
+        const metricRow = parseCSVLine(lines[brandRowIdx + 1] || '');
+
+        let currentBrand = '';
+        const brandMap = {};
+        const targetBrands = ['PETPET', 'MAMYPOKO', 'SOFY', 'CERTAINTY', 'GRANDTOTAL'];
+
+        for (let i = 0; i < brandRow.length; i++) {
+            const b = brandRow[i].trim();
+            if (b) currentBrand = b.toUpperCase().replace(/\s+/g, '');
+            if (!currentBrand) continue;
+
+            const metric = metricRow[i] ? metricRow[i].trim().toLowerCase() : '';
+            
+            if (targetBrands.includes(currentBrand)) {
+                if (!brandMap[currentBrand]) brandMap[currentBrand] = {};
+                if (metric === 'gross sales') brandMap[currentBrand].gross = i;
+                if (metric.includes('gross(-return sales)') || metric.includes('gross (-return sales)')) brandMap[currentBrand].net = i;
+                if (metric === 'avg sales (l6m)') brandMap[currentBrand].l6m = i;
+                if (metric === 'distribution') brandMap[currentBrand].dist = i;
+                if (metric === 'uba') brandMap[currentBrand].uba = i;
+                if (metric === 'avg sales per outlet') brandMap[currentBrand].avgOut = i;
+            }
+        }
+
+        let distIdx = metricRow.findIndex(m => m.trim().toLowerCase() === 'distributor');
+        if (distIdx === -1) distIdx = 1;
+
+        const parsedMain = [];
+        for (let i = brandRowIdx + 2; i < lines.length; i++) {
+            if (!lines[i].trim()) continue;
+            const row = parseCSVLine(lines[i]);
+            if (row.length < 5) continue; // Forgiving row length check
+
+            const distributor = row[distIdx];
+            if (!distributor || distributor.toUpperCase() === 'GRAND TOTAL') continue;
+
+            const distData = { distributor, brands: {} };
+            
+            targetBrands.forEach(tb => {
+               if (brandMap[tb]) {
+                   distData.brands[tb] = {
+                       gross: cleanNumber(row[brandMap[tb].gross]),
+                       net: cleanNumber(row[brandMap[tb].net]),
+                       l6m: cleanNumber(row[brandMap[tb].l6m]),
+                       dist: cleanNumber(row[brandMap[tb].dist]),
+                       uba: cleanNumber(row[brandMap[tb].uba]),
+                       avgOut: cleanNumber(row[brandMap[tb].avgOut]),
+                   };
+               } else {
+                   distData.brands[tb] = { gross: 0, net: 0, l6m: 0, dist: 0, uba: 0, avgOut: 0 };
+               }
+            });
+            parsedMain.push(distData);
+        }
+        setMainData(parsedMain);
+      } catch(err) {
+         console.error(err);
+         setError(prev => ({...prev, main: "Error parsing Main file. Check format."}));
+      }
+    }
+
+    // 4. Parse Outlets File (Optional)
+    if (rawFiles.outlet && !hasError) {
+      try {
+        const lines = rawFiles.outlet.split('\n');
+        const headerIdx = lines.findIndex(l => l.includes('Distributor') && l.includes('Location'));
+        if (headerIdx === -1) throw new Error("Invalid format in Outlet file. Expecting 'Distributor' and 'Location' headers.");
+
+        const headers = parseCSVLine(lines[headerIdx]).map(h => h.trim());
+        const distIdx = headers.indexOf('Distributor');
+        const locIdx = headers.indexOf('Location');
+        let totalIdx = headers.findIndex(h => h === 'Total Amount' || h === 'Gross Amount' || h.includes('Gross(-Return Sales)'));
+        
+        if (distIdx === -1 || locIdx === -1 || totalIdx === -1) throw new Error("Missing required columns in Outlet file.");
+
+        const outData = [];
+        for (let i = headerIdx + 1; i < lines.length; i++) {
+            if (!lines[i].trim()) continue;
+            const row = parseCSVLine(lines[i]);
+            if (row.length < 3) continue; // Forgiving check
+
+            const distributor = row[distIdx];
+            const location = row[locIdx];
+            const total = cleanNumber(row[totalIdx]);
+
+            if (distributor && location && location !== 'Unknown') {
+                outData.push({ distributor, location, total });
+            }
+        }
+        setOutletData(outData);
+      } catch (err) {
+        console.error(err);
+        setError(prev => ({ ...prev, outlet: "Error parsing Outlet file. Ensure it's the Invoice vs Sales Return format." }));
+      }
+    }
+
+    // 5. Parse DSG003 File (Optional)
+    if (rawFiles.dsg && !hasError) {
+      try {
+        const lines = rawFiles.dsg.split('\n');
+        // Make the header search highly forgiving
+        const headerIdx = lines.findIndex(l => l.toLowerCase().includes('nv1') && l.toLowerCase().includes('status'));
+        if (headerIdx === -1) throw new Error("Invalid format in DSG file.");
+
+        const headers = parseCSVLine(lines[headerIdx]).map(h => h.trim().toLowerCase());
+        const nv1Idx = headers.findIndex(h => h.includes('nv1') || h.includes('sales nv'));
+        const statusIdx = headers.findIndex(h => h.includes('status'));
+
+        if (nv1Idx === -1 || statusIdx === -1) throw new Error("Missing required columns in DSG file.");
+
+        const dsgAgg = {
+           'Sincerely - Kuantan': { total: 0, statuses: {} },
+           'Sincerely - Mentakab': { total: 0, statuses: {} },
+           'Ang Kim Lin': { total: 0, statuses: {} }
+        };
+
+        for (let i = headerIdx + 1; i < lines.length; i++) {
+            if (!lines[i].trim()) continue;
+            const row = parseCSVLine(lines[i]);
+            if (row.length < 5) continue; // Forgiving row length drop protection
+
+            let status = row[statusIdx] ? row[statusIdx].trim() : 'Unknown';
+            if (status === '') status = 'Blank / No Status';
+            
+            const nv1 = cleanNumber(row[nv1Idx]);
+            
+            // BULLETPROOF PARSING: Search the ENTIRE row text for specific codes to avoid shifted column bugs.
+            const rowText = row.join('|||').toLowerCase();
+
+            let targetKey = null;
+
+            if (rowText.includes('103034252') || (rowText.includes('sincerely') && rowText.includes('kuantan'))) {
+                targetKey = 'Sincerely - Kuantan';
+            } else if (rowText.includes('102063416') || (rowText.includes('sincerely') && rowText.includes('mentakab'))) {
+                targetKey = 'Sincerely - Mentakab';
+            } else if (rowText.includes('103013803') || rowText.includes('ang kim lin')) {
+                targetKey = 'Ang Kim Lin';
+            }
+
+            if (targetKey) {
+                const statusLower = status.toLowerCase();
+                const isExcluded = statusLower.includes('wrong order') || statusLower.includes('out of stock');
+                
+                // Do not add to Total if excluded
+                if (!isExcluded) {
+                    dsgAgg[targetKey].total += nv1;
+                }
+                
+                // Track the status separately to still show it in the breakdown
+                if (!dsgAgg[targetKey].statuses[status]) {
+                    dsgAgg[targetKey].statuses[status] = { amount: 0, excluded: isExcluded };
+                }
+                dsgAgg[targetKey].statuses[status].amount += nv1;
+            }
+        }
+        setDsgData(dsgAgg);
+      } catch (err) {
+        console.error(err);
+        setError(prev => ({ ...prev, dsg: "Error parsing DSG file." }));
+      }
+    }
+
+    // 6. Parse UCM File (Optional)
+    if (rawFiles.ucm && !hasError) {
+      try {
+        const lines = rawFiles.ucm.split('\n');
+        const headerIdx = lines.findIndex(l => l.toLowerCase().includes('nv1') && l.toLowerCase().includes('status'));
+        if (headerIdx === -1) throw new Error("Invalid format in UCM file.");
+
+        const headers = parseCSVLine(lines[headerIdx]).map(h => h.trim().toLowerCase());
+        const nv1Idx = headers.findIndex(h => h.includes('nv1') || h.includes('sales nv'));
+        const statusIdx = headers.findIndex(h => h.includes('status'));
+
+        if (nv1Idx === -1 || statusIdx === -1) throw new Error("Missing required columns in UCM file.");
+
+        const ucmAgg = {
+           'Sincerely - Kuantan': { total: 0, statuses: {} },
+           'Sincerely - Mentakab': { total: 0, statuses: {} },
+           'Hong Huat Distributor KT': { total: 0, statuses: {} },
+           'Beng Huat': { total: 0, statuses: {} }
+        };
+
+        for (let i = headerIdx + 1; i < lines.length; i++) {
+            if (!lines[i].trim()) continue;
+            const row = parseCSVLine(lines[i]);
+            if (row.length < 5) continue;
+
+            let status = row[statusIdx] ? row[statusIdx].trim() : 'Unknown';
+            if (status === '') status = 'Blank / No Status';
+            
+            const nv1 = cleanNumber(row[nv1Idx]);
+            const rowText = row.join('|||').toLowerCase();
+
+            let targetKey = null;
+
+            // Strict mapping for UCM targeting Kuantan, Mentakab, Hong Huat, and Beng Huat
+            if (rowText.includes('103034252') || (rowText.includes('sincerely') && rowText.includes('kuantan'))) {
+                targetKey = 'Sincerely - Kuantan';
+            } else if (rowText.includes('102063416') || (rowText.includes('sincerely') && rowText.includes('mentakab'))) {
+                targetKey = 'Sincerely - Mentakab';
+            } else if (rowText.includes('103032335') || rowText.includes('hong huat')) {
+                targetKey = 'Hong Huat Distributor KT';
+            } else if (rowText.includes('beng huat')) {
+                targetKey = 'Beng Huat';
+            }
+
+            if (targetKey && nv1 !== 0) {
+                const statusLower = status.toLowerCase();
+                const isExcluded = statusLower.includes('wrong order') || statusLower.includes('out of stock');
+                
+                if (!isExcluded) {
+                    ucmAgg[targetKey].total += nv1;
+                }
+                
+                if (!ucmAgg[targetKey].statuses[status]) {
+                    ucmAgg[targetKey].statuses[status] = { amount: 0, excluded: isExcluded };
+                }
+                ucmAgg[targetKey].statuses[status].amount += nv1;
+            }
+        }
+        setUcmData(ucmAgg);
+      } catch (err) {
+        console.error(err);
+        setError(prev => ({ ...prev, ucm: "Error parsing UCM file." }));
+      }
+    }
+
+    if (!hasError) setShowDashboard(true);
+  };
+
+  const handleDrop = useCallback((e, type) => {
+    e.preventDefault();
+    setIsDragging(prev => ({ ...prev, [type]: false }));
+    const file = e.dataTransfer.files[0];
+    if (file) readFile(file, type);
+  }, []);
+
+  const handleFileInput = (e, type) => {
+    const file = e.target.files[0];
+    if (file) readFile(file, type);
+  };
+
+  const readFile = (file, type) => {
+    const reader = new FileReader();
+    reader.onload = (evt) => setRawFiles(prev => ({ ...prev, [type]: evt.target.result }));
+    reader.readAsText(file);
+  };
+
+  const handleReset = () => {
+    setRawFiles({ sales: null, callRate: null, main: null, outlet: null, dsg: null, ucm: null });
+    setSalesData(null); setCallRateData(null); setMainData(null); setOutletData(null); setDsgData(null); setUcmData(null);
+    setActiveDistributors([]); setShowDashboard(false); setExpandedRows({});
+    setError({ sales: null, callRate: null, main: null, outlet: null, dsg: null, ucm: null, general: null });
+  };
+
+  const toggleRow = (distName, smCode) => {
+    const key = `${distName}_${smCode}`;
+    setExpandedRows(prev => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  // --- Data Processing (Memoized) ---
+  const filteredSalesData = useMemo(() => {
+    if (!salesData) return [];
+    return salesData.filter(d => activeDistributors.includes(d.Distributor));
+  }, [salesData, activeDistributors]);
+
+  const kpis = useMemo(() => {
+    if (!filteredSalesData.length) return { target: 0, sales: 0, balance: 0, achievement: 0 };
+    const totals = filteredSalesData.reduce((acc, curr) => {
+      acc.target += curr.Target; acc.sales += curr.Sales; acc.balance += curr.Balance;
+      return acc;
+    }, { target: 0, sales: 0, balance: 0 });
+    totals.achievement = totals.target > 0 ? (totals.sales / totals.target) * 100 : 0;
+    return totals;
+  }, [filteredSalesData]);
+
+  const distributorKpis = useMemo(() => {
+    if (!filteredSalesData.length) return [];
+    const distMap = {};
+    
+    filteredSalesData.forEach(d => {
+      if (!distMap[d.Distributor]) distMap[d.Distributor] = { name: d.Distributor, target: 0, sales: 0, balance: 0, salesmenMap: {} };
+      distMap[d.Distributor].target += d.Target; distMap[d.Distributor].sales += d.Sales; distMap[d.Distributor].balance += d.Balance;
+
+      if (!distMap[d.Distributor].salesmenMap[d.Salesman]) {
+        distMap[d.Distributor].salesmenMap[d.Salesman] = { code: d.Salesman, target: 0, sales: 0, balance: 0, brandsMap: {} };
+      }
+      distMap[d.Distributor].salesmenMap[d.Salesman].target += d.Target;
+      distMap[d.Distributor].salesmenMap[d.Salesman].sales += d.Sales;
+      distMap[d.Distributor].salesmenMap[d.Salesman].balance += d.Balance;
+
+      if (!distMap[d.Distributor].salesmenMap[d.Salesman].brandsMap[d.Brand]) {
+          distMap[d.Distributor].salesmenMap[d.Salesman].brandsMap[d.Brand] = { name: d.Brand, target: 0, sales: 0, balance: 0 };
+      }
+      distMap[d.Distributor].salesmenMap[d.Salesman].brandsMap[d.Brand].target += d.Target;
+      distMap[d.Distributor].salesmenMap[d.Salesman].brandsMap[d.Brand].sales += d.Sales;
+      distMap[d.Distributor].salesmenMap[d.Salesman].brandsMap[d.Brand].balance += d.Balance;
+    });
+
+    return Object.values(distMap).map(dist => {
+      const salesmen = Object.values(dist.salesmenMap).map(sm => {
+        const crData = callRateData ? callRateData[sm.code] : null;
+        const brands = Object.values(sm.brandsMap).map(b => ({
+            ...b, achievement: b.target > 0 ? (b.sales / b.target) * 100 : 0
+        })).sort((a,b) => b.sales - a.sales);
+
+        return {
+          ...sm, achievement: sm.target > 0 ? (sm.sales / sm.target) * 100 : 0,
+          callRatePercent: crData ? crData.callRate : undefined,
+          brands: brands
+        };
+      }).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true, sensitivity: 'base' }));
+
+      return {
+        name: dist.name, target: dist.target, sales: dist.sales, balance: dist.balance,
+        achievement: dist.target > 0 ? (dist.sales / dist.target) * 100 : 0, salesmen: salesmen
+      };
+    }).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+  }, [filteredSalesData, callRateData]);
+
+  const chartData = useMemo(() => {
+    if (!filteredSalesData.length) return [];
+    const distMap = {};
+    filteredSalesData.forEach(d => {
+      if (!distMap[d.Distributor]) distMap[d.Distributor] = {};
+      if (!distMap[d.Distributor][d.Salesman]) distMap[d.Distributor][d.Salesman] = { name: d.Salesman, distributor: d.Distributor, Target: 0, Sales: 0 };
+      distMap[d.Distributor][d.Salesman].Target += d.Target; distMap[d.Distributor][d.Salesman].Sales += d.Sales;
+    });
+
+    const finalData = [];
+    Object.keys(distMap).sort().forEach(distName => {
+      const salesmen = Object.values(distMap[distName])
+        .map(item => ({
+          ...item, displayName: `${item.name} (${item.distributor.split(' ')[0]})`,
+          Achievement: item.Target > 0 ? ((item.Sales / item.Target) * 100).toFixed(1) : "0.0"
+        })).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+      finalData.push(...salesmen);
+    });
+    return finalData;
+  }, [filteredSalesData]);
+
+  // Main Dashboard Data Processor
+  const processedMainData = useMemo(() => {
+      if (!mainData || !activeDistributors.length) return [];
+      return mainData.filter(d => {
+          const distLower = d.distributor.toLowerCase();
+          return activeDistributors.some(a => a.toLowerCase() === distLower || distLower.includes(a.toLowerCase()));
+      }).sort((a,b) => a.distributor.localeCompare(b.distributor));
+  }, [mainData, activeDistributors]);
+
+  // Top 10 Outlets Processor
+  const topOutletsData = useMemo(() => {
+      if (!outletData || !activeDistributors.length) return [];
+      const grouped = {};
+      
+      outletData.forEach(d => {
+          const distLower = d.distributor.toLowerCase();
+          let matchedDist = activeDistributors.find(a => a.toLowerCase() === distLower) || 
+                            activeDistributors.find(a => distLower.includes(a.toLowerCase()));
+
+          if (matchedDist) {
+              if (!grouped[matchedDist]) grouped[matchedDist] = [];
+              grouped[matchedDist].push(d);
+          }
+      });
+
+      return Object.keys(grouped).map(dist => {
+          const locMap = {};
+          grouped[dist].forEach(item => {
+              if(!locMap[item.location]) {
+                  locMap[item.location] = { total: 0 };
+              }
+              locMap[item.location].total += item.total;
+          });
+          
+          const sorted = Object.entries(locMap)
+              .map(([loc, vals]) => ({ location: loc, ...vals }))
+              .sort((a,b) => b.total - a.total)
+              .slice(0, 10);
+              
+          return { distributor: dist, outlets: sorted };
+      }).sort((a,b) => a.distributor.localeCompare(b.distributor));
+
+  }, [outletData, activeDistributors]);
+
+
+  // --- Renders ---
+
+  // Authentication Login Screen
+  if (!isAuthenticated) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-white to-purple-50 flex items-center justify-center p-6 font-sans text-slate-800">
+        <div className="max-w-md w-full bg-white/90 backdrop-blur-xl rounded-3xl shadow-[0_20px_50px_rgba(0,0,0,0.1)] border border-white/50 p-8 flex flex-col transform transition-all">
+          <div className="text-center mb-8">
+             <div className="w-16 h-16 bg-gradient-to-tr from-indigo-500 to-purple-600 text-white rounded-2xl flex items-center justify-center mx-auto mb-6 shadow-lg shadow-indigo-200">
+               <Lock size={32} />
+             </div>
+             <h1 className="text-3xl font-extrabold text-indigo-800 mb-2">Restricted Access</h1>
+             <p className="text-slate-500 text-sm font-medium">Please enter the password to access the Jayson Sell-Out Dashboard.</p>
+          </div>
+          <form onSubmit={handleLogin} className="space-y-6">
+            <div>
+              <div className="relative">
+                <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-400">
+                  <Key size={18} />
+                </div>
+                <input 
+                  type="password" 
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full pl-11 pr-4 py-3.5 bg-slate-50/50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-indigo-500/20 focus:border-indigo-500 font-medium text-slate-800 outline-none transition-all"
+                  placeholder="Enter Password"
+                  autoFocus
+                />
+              </div>
+              {loginError && (
+                  <p className="text-sm font-semibold text-rose-500 mt-2 flex items-center bg-rose-50 p-2 rounded-lg border border-rose-100">
+                      <AlertCircle size={14} className="mr-1.5"/> Incorrect password. Please try again.
+                  </p>
+              )}
+            </div>
+            <button type="submit" className="w-full flex justify-center items-center px-6 py-3.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-bold rounded-xl shadow-lg hover:shadow-indigo-500/30 transition-all active:scale-95">
+              Access Dashboard
+              <ChevronRight size={18} className="ml-2" />
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+
+  // Upload Screen
+  if (!showDashboard) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-white to-purple-50 flex items-center justify-center p-6 font-sans text-slate-800">
+        <div className="max-w-6xl w-full bg-white/80 backdrop-blur-md rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] border border-white/20 p-8 flex flex-col">
+          
+          <div className="text-center mb-8">
+             <div className="w-20 h-20 bg-gradient-to-tr from-indigo-500 to-purple-500 text-white rounded-2xl flex items-center justify-center mx-auto mb-6 shadow-lg rotate-3 hover:rotate-0 transition-transform">
+               <FileSpreadsheet size={40} />
+             </div>
+             <h1 className="text-4xl font-extrabold text-indigo-800 mb-2">Jayson Sell-Out Dashboard</h1>
+             <div className="flex items-center justify-center gap-2 text-sm font-medium text-indigo-500/80 mb-2">
+                 <span className="bg-indigo-100 px-2.5 py-0.5 rounded-full">v{APP_VERSION}</span>
+             </div>
+             <p className="text-slate-500 max-w-lg mx-auto">Upload your MTD reports to generate the dashboard. Only the first file is mandatory to proceed.</p>
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 flex-grow">
+            {/* 1. Main Sales File (Mandatory) */}
+            <div className="flex flex-col">
+              <h3 className="font-semibold text-slate-800 mb-3 flex items-center">
+                 <span className="bg-gradient-to-r from-indigo-500 to-indigo-600 text-white w-6 h-6 rounded-full flex items-center justify-center text-xs mr-2 shadow-sm">1</span>
+                 ESR
+                 <span className="ml-auto text-[10px] bg-rose-100 text-rose-600 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Req</span>
+              </h3>
+              <label 
+                className={`relative flex flex-col items-center justify-center w-full h-40 border-2 border-dashed rounded-2xl cursor-pointer transition-all duration-200 ${
+                  isDragging.sales ? 'border-indigo-500 bg-indigo-50/50 scale-[1.02]' : 'border-slate-200 bg-slate-50/50 hover:bg-slate-100/50 hover:border-indigo-300'
+                }`}
+                onDragOver={(e) => { e.preventDefault(); setIsDragging(prev => ({...prev, sales: true})); }}
+                onDragLeave={() => setIsDragging(prev => ({...prev, sales: false}))}
+                onDrop={(e) => handleDrop(e, 'sales')}
+              >
+                <div className="flex flex-col items-center justify-center pt-5 pb-6 text-center px-4">
+                  {rawFiles.sales ? <CheckCircle className="w-10 h-10 text-emerald-500 mb-2 drop-shadow-sm" /> : <UploadCloud className="w-10 h-10 text-indigo-300 mb-2" />}
+                  <p className="text-xs text-slate-500">
+                    {rawFiles.sales ? <span className="font-medium text-emerald-600">Loaded</span> : <><span className="font-semibold text-indigo-600">Click</span> or drag</>}
+                  </p>
+                </div>
+                <input type="file" className="hidden" accept=".csv" onChange={(e) => handleFileInput(e, 'sales')} />
+              </label>
+              {error.sales && <p className="text-[10px] text-rose-500 mt-2 flex items-center"><AlertCircle size={10} className="mr-1"/>{error.sales}</p>}
+            </div>
+
+            {/* 2. Call Rate File (Optional) */}
+            <div className="flex flex-col">
+              <h3 className="font-semibold text-slate-800 mb-3 flex items-center">
+                 <span className="bg-slate-200 text-slate-600 w-6 h-6 rounded-full flex items-center justify-center text-xs mr-2">2</span>
+                 Call Rate
+                 <span className="ml-auto text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Opt</span>
+              </h3>
+              <label 
+                className={`relative flex flex-col items-center justify-center w-full h-40 border-2 border-dashed rounded-2xl cursor-pointer transition-all duration-200 ${
+                  isDragging.callRate ? 'border-purple-500 bg-purple-50/50 scale-[1.02]' : 'border-slate-200 bg-slate-50/50 hover:bg-slate-100/50 hover:border-purple-300'
+                }`}
+                onDragOver={(e) => { e.preventDefault(); setIsDragging(prev => ({...prev, callRate: true})); }}
+                onDragLeave={() => setIsDragging(prev => ({...prev, callRate: false}))}
+                onDrop={(e) => handleDrop(e, 'callRate')}
+              >
+                <div className="flex flex-col items-center justify-center pt-5 pb-6 text-center px-4">
+                  {rawFiles.callRate ? <CheckCircle className="w-10 h-10 text-emerald-500 mb-2 drop-shadow-sm" /> : <UploadCloud className="w-10 h-10 text-slate-300 mb-2" />}
+                  <p className="text-xs text-slate-500">
+                    {rawFiles.callRate ? <span className="font-medium text-emerald-600">Loaded</span> : <><span className="font-semibold text-purple-600">Click</span> or drag</>}
+                  </p>
+                </div>
+                <input type="file" className="hidden" accept=".csv" onChange={(e) => handleFileInput(e, 'callRate')} />
+              </label>
+              {error.callRate && <p className="text-[10px] text-rose-500 mt-2 flex items-center"><AlertCircle size={10} className="mr-1"/>{error.callRate}</p>}
+            </div>
+
+            {/* 3. Main Dashboard File (Optional) */}
+            <div className="flex flex-col">
+              <h3 className="font-semibold text-slate-800 mb-3 flex items-center">
+                 <span className="bg-slate-200 text-slate-600 w-6 h-6 rounded-full flex items-center justify-center text-xs mr-2">3</span>
+                 Main Dash
+                 <span className="ml-auto text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Opt</span>
+              </h3>
+              <label 
+                className={`relative flex flex-col items-center justify-center w-full h-40 border-2 border-dashed rounded-2xl cursor-pointer transition-all duration-200 ${
+                  isDragging.main ? 'border-sky-500 bg-sky-50/50 scale-[1.02]' : 'border-slate-200 bg-slate-50/50 hover:bg-slate-100/50 hover:border-sky-300'
+                }`}
+                onDragOver={(e) => { e.preventDefault(); setIsDragging(prev => ({...prev, main: true})); }}
+                onDragLeave={() => setIsDragging(prev => ({...prev, main: false}))}
+                onDrop={(e) => handleDrop(e, 'main')}
+              >
+                <div className="flex flex-col items-center justify-center pt-5 pb-6 text-center px-4">
+                   {rawFiles.main ? <CheckCircle className="w-10 h-10 text-emerald-500 mb-2 drop-shadow-sm" /> : <Layers className="w-10 h-10 text-slate-300 mb-2" />}
+                  <p className="text-xs text-slate-500">
+                     {rawFiles.main ? <span className="font-medium text-emerald-600">Loaded</span> : <><span className="font-semibold text-sky-600">Click</span> or drag</>}
+                  </p>
+                </div>
+                <input type="file" className="hidden" accept=".csv" onChange={(e) => handleFileInput(e, 'main')} />
+              </label>
+              {error.main && <p className="text-[10px] text-rose-500 mt-2 flex items-center"><AlertCircle size={10} className="mr-1"/>{error.main}</p>}
+            </div>
+
+            {/* 4. Outlet Data File (Optional) */}
+            <div className="flex flex-col">
+              <h3 className="font-semibold text-slate-800 mb-3 flex items-center">
+                 <span className="bg-slate-200 text-slate-600 w-6 h-6 rounded-full flex items-center justify-center text-xs mr-2">4</span>
+                 Outlets
+                 <span className="ml-auto text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Opt</span>
+              </h3>
+              <label 
+                className={`relative flex flex-col items-center justify-center w-full h-40 border-2 border-dashed rounded-2xl cursor-pointer transition-all duration-200 ${
+                  isDragging.outlet ? 'border-rose-500 bg-rose-50/50 scale-[1.02]' : 'border-slate-200 bg-slate-50/50 hover:bg-slate-100/50 hover:border-rose-300'
+                }`}
+                onDragOver={(e) => { e.preventDefault(); setIsDragging(prev => ({...prev, outlet: true})); }}
+                onDragLeave={() => setIsDragging(prev => ({...prev, outlet: false}))}
+                onDrop={(e) => handleDrop(e, 'outlet')}
+              >
+                <div className="flex flex-col items-center justify-center pt-5 pb-6 text-center px-4">
+                   {rawFiles.outlet ? <CheckCircle className="w-10 h-10 text-emerald-500 mb-2 drop-shadow-sm" /> : <Store className="w-10 h-10 text-slate-300 mb-2" />}
+                  <p className="text-xs text-slate-500">
+                     {rawFiles.outlet ? <span className="font-medium text-emerald-600">Loaded</span> : <><span className="font-semibold text-rose-600">Click</span> or drag</>}
+                  </p>
+                </div>
+                <input type="file" className="hidden" accept=".csv" onChange={(e) => handleFileInput(e, 'outlet')} />
+              </label>
+              {error.outlet && <p className="text-[10px] text-rose-500 mt-2 flex items-center"><AlertCircle size={10} className="mr-1"/>{error.outlet}</p>}
+            </div>
+
+            {/* 5. DSG Order Status File (Optional) */}
+            <div className="flex flex-col">
+              <h3 className="font-semibold text-slate-800 mb-3 flex items-center">
+                 <span className="bg-slate-200 text-slate-600 w-6 h-6 rounded-full flex items-center justify-center text-xs mr-2">5</span>
+                 DSG Sales
+                 <span className="ml-auto text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Opt</span>
+              </h3>
+              <label 
+                className={`relative flex flex-col items-center justify-center w-full h-40 border-2 border-dashed rounded-2xl cursor-pointer transition-all duration-200 ${
+                  isDragging.dsg ? 'border-amber-500 bg-amber-50/50 scale-[1.02]' : 'border-slate-200 bg-slate-50/50 hover:bg-slate-100/50 hover:border-amber-300'
+                }`}
+                onDragOver={(e) => { e.preventDefault(); setIsDragging(prev => ({...prev, dsg: true})); }}
+                onDragLeave={() => setIsDragging(prev => ({...prev, dsg: false}))}
+                onDrop={(e) => handleDrop(e, 'dsg')}
+              >
+                <div className="flex flex-col items-center justify-center pt-5 pb-6 text-center px-4">
+                   {rawFiles.dsg ? <CheckCircle className="w-10 h-10 text-emerald-500 mb-2 drop-shadow-sm" /> : <FileText className="w-10 h-10 text-slate-300 mb-2" />}
+                  <p className="text-xs text-slate-500">
+                     {rawFiles.dsg ? <span className="font-medium text-emerald-600">Loaded</span> : <><span className="font-semibold text-amber-600">Click</span> or drag</>}
+                  </p>
+                </div>
+                <input type="file" className="hidden" accept=".csv" onChange={(e) => handleFileInput(e, 'dsg')} />
+              </label>
+              {error.dsg && <p className="text-[10px] text-rose-500 mt-2 flex items-center"><AlertCircle size={10} className="mr-1"/>{error.dsg}</p>}
+            </div>
+
+            {/* 6. UCM Order Status File (Optional) */}
+            <div className="flex flex-col">
+              <h3 className="font-semibold text-slate-800 mb-3 flex items-center">
+                 <span className="bg-slate-200 text-slate-600 w-6 h-6 rounded-full flex items-center justify-center text-xs mr-2">6</span>
+                 UCM Sales
+                 <span className="ml-auto text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Opt</span>
+              </h3>
+              <label 
+                className={`relative flex flex-col items-center justify-center w-full h-40 border-2 border-dashed rounded-2xl cursor-pointer transition-all duration-200 ${
+                  isDragging.ucm ? 'border-pink-500 bg-pink-50/50 scale-[1.02]' : 'border-slate-200 bg-slate-50/50 hover:bg-slate-100/50 hover:border-pink-300'
+                }`}
+                onDragOver={(e) => { e.preventDefault(); setIsDragging(prev => ({...prev, ucm: true})); }}
+                onDragLeave={() => setIsDragging(prev => ({...prev, ucm: false}))}
+                onDrop={(e) => handleDrop(e, 'ucm')}
+              >
+                <div className="flex flex-col items-center justify-center pt-5 pb-6 text-center px-4">
+                   {rawFiles.ucm ? <CheckCircle className="w-10 h-10 text-emerald-500 mb-2 drop-shadow-sm" /> : <FileText className="w-10 h-10 text-slate-300 mb-2" />}
+                  <p className="text-xs text-slate-500">
+                     {rawFiles.ucm ? <span className="font-medium text-emerald-600">Loaded</span> : <><span className="font-semibold text-pink-600">Click</span> or drag</>}
+                  </p>
+                </div>
+                <input type="file" className="hidden" accept=".csv" onChange={(e) => handleFileInput(e, 'ucm')} />
+              </label>
+              {error.ucm && <p className="text-[10px] text-rose-500 mt-2 flex items-center"><AlertCircle size={10} className="mr-1"/>{error.ucm}</p>}
+            </div>
+
+          </div>
+
+          {/* Action Area */}
+          <div className="mt-10 flex flex-col items-center pt-2">
+            {error.general && (
+                <div className="mb-4 p-3 bg-rose-50 text-rose-600 rounded-xl flex items-center text-sm border border-rose-100 shadow-sm">
+                    <AlertCircle className="w-4 h-4 mr-2" />
+                    {error.general}
+                </div>
+            )}
+            <button
+                onClick={processAllFiles}
+                disabled={!rawFiles.sales}
+                className={`flex items-center px-10 py-4 rounded-2xl font-bold text-white transition-all duration-300 ${
+                    rawFiles.sales 
+                    ? 'bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 hover:shadow-lg hover:shadow-indigo-500/25 hover:-translate-y-0.5 active:scale-95' 
+                    : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                }`}
+            >
+                Generate Dashboard
+                <ChevronRight className="ml-2 w-5 h-5" />
+            </button>
+          </div>
+
+        </div>
+      </div>
+    );
+  }
+
+  // Dashboard View - Note: added print classes
+  return (
+    <div id="dashboard-content" className="min-h-screen bg-slate-50/50 p-4 md:p-8 font-sans text-slate-800 selection:bg-indigo-100">
+      <div className="max-w-[1400px] mx-auto space-y-8">
+        
+        {/* Header Section */}
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center bg-white p-6 rounded-3xl shadow-sm border border-slate-100 relative overflow-hidden break-inside-avoid mb-6">
+          <div className="absolute top-0 left-0 w-2 h-full bg-gradient-to-b from-indigo-500 to-purple-500 rounded-l-3xl"></div>
+          <div className="pl-4">
+            <div className="flex items-center gap-3 mb-2">
+              <h1 className="text-3xl font-extrabold text-indigo-800 tracking-tight">Jayson Sell-Out Dashboard</h1>
+              <span className="bg-indigo-50 text-indigo-600 border border-indigo-100 px-2 py-0.5 rounded-full text-xs font-bold shadow-sm">v{APP_VERSION}</span>
+            </div>
+            
+            <div className="flex flex-wrap items-center gap-3 text-sm text-slate-500">
+               <span className="flex items-center bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200">
+                   <Clock size={14} className="mr-1.5 text-slate-400"/> 
+                   <span className="font-semibold text-slate-700">{currentTime}</span>
+               </span>
+               <span className="hidden sm:inline text-slate-300">•</span>
+               <span className="flex items-center text-slate-600"><Building2 size={14} className="mr-1.5"/> Selected Distributors</span>
+            </div>
+            
+            <div className="mt-4 flex flex-wrap gap-2">
+                {rawFiles.sales && <span className="text-[10px] bg-indigo-50 text-indigo-600 border border-indigo-100 px-2 py-1 rounded-md uppercase font-bold tracking-wider flex items-center"><CheckCircle size={10} className="mr-1"/>Sales</span>}
+                {rawFiles.callRate && <span className="text-[10px] bg-purple-50 text-purple-600 border border-purple-100 px-2 py-1 rounded-md uppercase font-bold tracking-wider flex items-center"><CheckCircle size={10} className="mr-1"/>Call Rate</span>}
+                {rawFiles.main && <span className="text-[10px] bg-sky-50 text-sky-600 border border-sky-100 px-2 py-1 rounded-md uppercase font-bold tracking-wider flex items-center"><CheckCircle size={10} className="mr-1"/>Main Dash</span>}
+                {rawFiles.outlet && <span className="text-[10px] bg-rose-50 text-rose-600 border border-rose-100 px-2 py-1 rounded-md uppercase font-bold tracking-wider flex items-center"><CheckCircle size={10} className="mr-1"/>Outlets</span>}
+                {rawFiles.dsg && <span className="text-[10px] bg-amber-50 text-amber-600 border border-amber-100 px-2 py-1 rounded-md uppercase font-bold tracking-wider flex items-center"><CheckCircle size={10} className="mr-1"/>DSG Sales</span>}
+                {rawFiles.ucm && <span className="text-[10px] bg-pink-50 text-pink-600 border border-pink-100 px-2 py-1 rounded-md uppercase font-bold tracking-wider flex items-center"><CheckCircle size={10} className="mr-1"/>UCM Sales</span>}
+            </div>
+          </div>
+          
+          <div data-html2canvas-ignore="true" className={`flex items-center gap-3 transition-opacity ${isPrinting ? 'opacity-0' : 'opacity-100'}`}>
+             <button 
+                onClick={handlePrint}
+                disabled={isPrinting}
+                className="mt-6 md:mt-0 flex items-center px-5 py-2.5 bg-gradient-to-r from-slate-800 to-slate-900 hover:from-slate-700 hover:to-slate-800 text-white text-sm font-semibold rounded-xl transition-all duration-200 shadow-md disabled:opacity-50"
+             >
+                {isPrinting ? <Loader2 size={16} className="mr-2 animate-spin" /> : <Printer size={16} className="mr-2" />}
+                {isPrinting ? "Generating..." : "Export PDF"}
+             </button>
+             <button 
+                onClick={handleReset}
+                className="mt-6 md:mt-0 flex items-center px-5 py-2.5 bg-white border border-slate-200 hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 text-slate-600 text-sm font-semibold rounded-xl transition-all duration-200 shadow-sm"
+             >
+                <RefreshCw size={16} className="mr-2" />
+                Upload New Files
+             </button>
+          </div>
+        </div>
+
+        {/* Global MTD Run Rate Status Tracker */}
+        <div className="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-100 flex flex-col lg:flex-row items-center gap-6 relative overflow-hidden break-inside-avoid mb-8">
+            <div className="absolute -right-10 -bottom-10 w-48 h-48 bg-gradient-to-tr from-indigo-50 to-purple-50 rounded-full opacity-50 pointer-events-none"></div>
+            
+            <div className="flex-shrink-0 bg-indigo-50 p-4 rounded-2xl border border-indigo-100">
+                <CalendarDays size={32} className="text-indigo-600" />
+            </div>
+
+            <div className="flex-grow w-full relative z-10">
+                <div className="flex flex-col md:flex-row md:justify-between md:items-end mb-3 gap-2">
+                    <div>
+                        <h3 className="text-xl font-extrabold text-slate-800 tracking-tight">Month-To-Date (MTD) Progress</h3>
+                        <p className="text-sm font-medium text-slate-500 mt-0.5">
+                            Day <span className="text-indigo-600 font-bold">{currentDay}</span> of {daysInMonth} • Expected Target: <span className="font-bold">{formatPercent(mtdPercent, 1)}%</span>
+                        </p>
+                    </div>
+                    <div className="md:text-right">
+                        <p className="text-xs text-slate-400 font-bold uppercase tracking-wider mb-0.5">Total Actual vs Expected</p>
+                        <p className={`text-2xl font-black ${kpis.achievement >= mtdPercent ? 'text-emerald-600' : 'text-amber-500'}`}>
+                            {formatPercent(kpis.achievement, 1)}% <span className="text-slate-300 text-lg font-normal mx-1">/</span> <span className="text-slate-600">{formatPercent(mtdPercent, 1)}%</span>
+                        </p>
+                    </div>
+                </div>
+                
+                <div className="relative w-full h-4 bg-slate-100 rounded-full overflow-hidden shadow-inner mb-3 border border-slate-200/50">
+                    <div 
+                        className={`absolute top-0 left-0 h-full rounded-full transition-all duration-1000 ease-out ${kpis.achievement >= mtdPercent ? 'bg-gradient-to-r from-emerald-400 to-emerald-500' : 'bg-gradient-to-r from-amber-400 to-amber-500'}`}
+                        style={{ width: `${Math.min(kpis.achievement, 100)}%` }}
+                    />
+                    <div 
+                        className="absolute top-0 h-full w-1.5 bg-slate-800 z-10 shadow-[0_0_4px_rgba(0,0,0,0.5)] rounded-full"
+                        style={{ left: `calc(${Math.min(mtdPercent, 100)}% - 3px)` }}
+                        title={`Target by today: ${formatPercent(mtdPercent, 1)}%`}
+                    />
+                </div>
+                
+                <div className="flex flex-col sm:flex-row sm:justify-between text-sm font-semibold gap-1 sm:gap-0">
+                    <span className="text-slate-500 bg-slate-50 px-3 py-1 rounded-md border border-slate-100 inline-block w-max">
+                        Required Sales by Today: <span className="text-slate-800">RM {formatNumber(kpis.target * (mtdPercent / 100))}</span>
+                    </span>
+                    <span className={`px-3 py-1 rounded-md inline-block w-max ${kpis.achievement >= mtdPercent ? 'text-emerald-700 bg-emerald-50 border border-emerald-100' : 'text-rose-600 bg-rose-50 border border-rose-100'}`}>
+                        {kpis.achievement >= mtdPercent ? '+' : '-'} RM {formatNumber(Math.abs(kpis.sales - (kpis.target * (mtdPercent / 100))))} {kpis.achievement >= mtdPercent ? 'Ahead of Pacing' : 'Behind Pacing'}
+                    </span>
+                </div>
+            </div>
+        </div>
+
+        {/* DSG Order Status Tracker */}
+        {rawFiles.dsg && dsgData && Object.keys(dsgData).length > 0 && (
+            <div className="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-100 break-inside-avoid mb-8">
+                <div className="flex items-center gap-3 mb-6">
+                    <div className="p-2 bg-amber-100 text-amber-600 rounded-lg"><FileText size={20}/></div>
+                    <h2 className="text-xl font-bold text-slate-800">DSG Sales (SO - Sales NV1)</h2>
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
+                    {Object.entries(dsgData).map(([shipTo, data]) => (
+                        <div key={shipTo} className="bg-slate-50/50 p-6 rounded-2xl border border-slate-200 hover:border-amber-200 transition-colors break-inside-avoid">
+                            <h3 className="font-extrabold text-slate-800 text-lg mb-4 truncate text-center sm:text-left" title={shipTo}>
+                                {shipTo}
+                            </h3>
+                            <div className="flex items-center justify-between bg-white px-5 py-4 rounded-xl border border-slate-100 shadow-sm mb-5">
+                                <span className="text-slate-500 font-bold uppercase tracking-wider text-xs">Total Valid SO NV1</span>
+                                <span className="text-2xl font-black text-amber-600">{formatCurrency(data.total)}</span>
+                            </div>
+                            <div className="space-y-2">
+                                {Object.entries(data.statuses)
+                                    .sort((a,b) => b[1].amount - a[1].amount)
+                                    .map(([status, info]) => (
+                                    <div key={status} className={`flex justify-between items-center bg-white px-4 py-2.5 rounded-lg border ${info.excluded ? 'border-rose-100 bg-rose-50/30' : 'border-slate-100/50'}`}>
+                                        <span className="flex flex-col">
+                                            <span className={`text-[11px] uppercase tracking-wider font-bold px-2.5 py-1 rounded-md w-max ${info.excluded ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-600'}`}>{status}</span>
+                                            {info.excluded && <span className="text-[9px] text-rose-500 mt-1 font-bold ml-1">* Excluded from Total</span>}
+                                        </span>
+                                        <span className={`font-bold ${info.excluded ? 'text-slate-400 line-through' : 'text-slate-800'}`}>{formatCurrency(info.amount)}</span>
+                                    </div>
+                                ))}
+                                {Object.keys(data.statuses).length === 0 && (
+                                    <div className="text-sm text-slate-400 italic text-center py-4 bg-white rounded-xl border border-dashed border-slate-200">No orders found.</div>
+                                )}
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        )}
+
+        {/* UCM Order Status Tracker */}
+        {rawFiles.ucm && ucmData && Object.keys(ucmData).length > 0 && (
+            <div className="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-100 break-inside-avoid mb-8">
+                <div className="flex items-center gap-3 mb-6">
+                    <div className="p-2 bg-pink-100 text-pink-600 rounded-lg"><FileText size={20}/></div>
+                    <h2 className="text-xl font-bold text-slate-800">UCM Sales (SO - Sales NV1)</h2>
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
+                    {Object.entries(ucmData).map(([shipTo, data]) => (
+                        <div key={shipTo} className="bg-slate-50/50 p-6 rounded-2xl border border-slate-200 hover:border-pink-200 transition-colors break-inside-avoid">
+                            <h3 className="font-extrabold text-slate-800 text-lg mb-4 truncate text-center sm:text-left" title={shipTo}>
+                                {shipTo}
+                            </h3>
+                            <div className="flex items-center justify-between bg-white px-5 py-4 rounded-xl border border-slate-100 shadow-sm mb-5">
+                                <span className="text-slate-500 font-bold uppercase tracking-wider text-xs">Total Valid SO NV1</span>
+                                <span className="text-2xl font-black text-pink-600">{formatCurrency(data.total)}</span>
+                            </div>
+                            <div className="space-y-2">
+                                {Object.entries(data.statuses)
+                                    .sort((a,b) => b[1].amount - a[1].amount)
+                                    .map(([status, info]) => (
+                                    <div key={status} className={`flex justify-between items-center bg-white px-4 py-2.5 rounded-lg border ${info.excluded ? 'border-rose-100 bg-rose-50/30' : 'border-slate-100/50'}`}>
+                                        <span className="flex flex-col">
+                                            <span className={`text-[11px] uppercase tracking-wider font-bold px-2.5 py-1 rounded-md w-max ${info.excluded ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-600'}`}>{status}</span>
+                                            {info.excluded && <span className="text-[9px] text-rose-500 mt-1 font-bold ml-1">* Excluded from Total</span>}
+                                        </span>
+                                        <span className={`font-bold ${info.excluded ? 'text-slate-400 line-through' : 'text-slate-800'}`}>{formatCurrency(info.amount)}</span>
+                                    </div>
+                                ))}
+                                {Object.keys(data.statuses).length === 0 && (
+                                    <div className="text-sm text-slate-400 italic text-center py-4 bg-white rounded-xl border border-dashed border-slate-200">No orders found.</div>
+                                )}
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        )}
+
+        {/* KPI Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 break-inside-avoid mb-8">
+          <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100 flex items-center space-x-5 hover:shadow-md transition-shadow relative overflow-hidden group break-inside-avoid">
+            <div className="absolute -right-6 -top-6 w-24 h-24 bg-blue-50 rounded-full group-hover:scale-150 transition-transform duration-500 ease-out opacity-50"></div>
+            <div className="p-4 bg-gradient-to-br from-blue-100 to-blue-50 text-blue-600 rounded-2xl relative z-10 shadow-sm"><Target size={28} strokeWidth={2.5} /></div>
+            <div className="relative z-10">
+              <p className="text-sm text-slate-500 font-semibold mb-1 tracking-wide uppercase">Total Target</p>
+              <p className="text-2xl font-black text-slate-800">{formatCurrency(kpis.target)}</p>
+            </div>
+          </div>
+          <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100 flex items-center space-x-5 hover:shadow-md transition-shadow relative overflow-hidden group break-inside-avoid">
+            <div className="absolute -right-6 -top-6 w-24 h-24 bg-emerald-50 rounded-full group-hover:scale-150 transition-transform duration-500 ease-out opacity-50"></div>
+            <div className="p-4 bg-gradient-to-br from-emerald-100 to-emerald-50 text-emerald-600 rounded-2xl relative z-10 shadow-sm"><DollarSign size={28} strokeWidth={2.5} /></div>
+            <div className="relative z-10">
+              <p className="text-sm text-slate-500 font-semibold mb-1 tracking-wide uppercase">Total Sales</p>
+              <p className="text-2xl font-black text-slate-800">{formatCurrency(kpis.sales)}</p>
+            </div>
+          </div>
+          <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100 flex items-center space-x-5 hover:shadow-md transition-shadow relative overflow-hidden group break-inside-avoid">
+            <div className="absolute -right-6 -top-6 w-24 h-24 bg-indigo-50 rounded-full group-hover:scale-150 transition-transform duration-500 ease-out opacity-50"></div>
+            <div className="p-4 bg-gradient-to-br from-indigo-100 to-indigo-50 text-indigo-600 rounded-2xl relative z-10 shadow-sm"><TrendingUp size={28} strokeWidth={2.5} /></div>
+            <div className="relative z-10">
+              <p className="text-sm text-slate-500 font-semibold mb-1 tracking-wide uppercase">Achievement</p>
+              <div className="flex items-baseline gap-2">
+                 <p className="text-2xl font-black text-slate-800">{formatPercent(kpis.achievement, 2)}%</p>
+              </div>
+            </div>
+          </div>
+          <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100 flex items-center space-x-5 hover:shadow-md transition-shadow relative overflow-hidden group break-inside-avoid">
+             <div className="absolute -right-6 -top-6 w-24 h-24 bg-rose-50 rounded-full group-hover:scale-150 transition-transform duration-500 ease-out opacity-50"></div>
+            <div className="p-4 bg-gradient-to-br from-rose-100 to-rose-50 text-rose-600 rounded-2xl relative z-10 shadow-sm"><AlertTriangle size={28} strokeWidth={2.5} /></div>
+            <div className="relative z-10">
+              <p className="text-sm text-slate-500 font-semibold mb-1 tracking-wide uppercase">Balance to Go</p>
+              <p className="text-2xl font-black text-slate-800">{formatCurrency(kpis.balance)}</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Distributor Breakdown Section */}
+        <div className="space-y-6">
+          <div className="flex items-center gap-3 px-2">
+             <div className="p-2 bg-indigo-100 text-indigo-600 rounded-lg"><Building2 size={20}/></div>
+             <h2 className="text-xl font-bold text-slate-800">Distributor Performance</h2>
+          </div>
+          
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-8">
+            {distributorKpis.map((dist, idx) => (
+              <div key={idx} className="bg-white rounded-3xl shadow-sm border border-slate-200 flex flex-col overflow-hidden hover:shadow-md transition-shadow break-inside-avoid mb-8">
+                {/* Distributor Overall Header */}
+                <div className="p-6 border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white">
+                  <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-4">
+                      <h3 className="font-extrabold text-slate-800 text-xl truncate" title={dist.name}>
+                        {dist.name}
+                      </h3>
+                      <div className={`px-3 py-1 rounded-full text-sm font-bold border shadow-sm ${
+                          dist.achievement >= 100 ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 
+                          dist.achievement >= 50 ? 'bg-blue-50 border-blue-200 text-blue-700' : 
+                          'bg-amber-50 border-amber-200 text-amber-700'
+                      }`}>
+                          {formatPercent(dist.achievement, 1)}% Achieved
+                      </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-4">
+                    <div className="bg-white p-3 rounded-2xl border border-slate-100 shadow-sm">
+                       <span className="text-slate-400 text-[10px] uppercase font-bold tracking-wider mb-1 block">Target</span>
+                       <span className="font-bold text-slate-700 text-sm sm:text-base">{formatNumber(dist.target)}</span>
+                    </div>
+                    <div className="bg-white p-3 rounded-2xl border border-slate-100 shadow-sm">
+                       <span className="text-slate-400 text-[10px] uppercase font-bold tracking-wider mb-1 block">Sales</span>
+                       <span className="font-bold text-slate-900 text-sm sm:text-base">{formatNumber(dist.sales)}</span>
+                    </div>
+                     <div className="bg-white p-3 rounded-2xl border border-slate-100 shadow-sm">
+                       <span className="text-slate-400 text-[10px] uppercase font-bold tracking-wider mb-1 block">Balance</span>
+                       <span className="font-bold text-rose-600 text-sm sm:text-base">{formatNumber(dist.balance)}</span>
+                    </div>
+                  </div>
+                </div>
+                
+                {/* Salesman Breakdown Table with Expandable Rows */}
+                <div className="overflow-x-auto bg-white">
+                  <table className="w-full text-left text-sm text-slate-600 min-w-[800px]">
+                    <thead className="text-xs text-slate-400 bg-slate-50/80 border-b border-slate-100">
+                      <tr>
+                        <th className="px-5 py-3 font-semibold uppercase tracking-wider">Salesman</th>
+                        <th className="px-3 py-3 font-semibold text-right uppercase tracking-wider">Target</th>
+                        <th className="px-3 py-3 font-semibold text-right uppercase tracking-wider">Sales</th>
+                        <th className="px-5 py-3 font-semibold text-left uppercase tracking-wider">Ach % & Balance</th>
+                        {rawFiles.callRate && <th className="px-3 py-3 font-semibold text-right uppercase tracking-wider">Call Rate</th>}
+                        <th className="px-4 py-3 font-semibold uppercase tracking-wider w-1/4">Analysis</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-50">
+                      {dist.salesmen.map((sm, sIdx) => {
+                        const analysis = getSalesmanAnalysis(sm.achievement, sm.balance, sm.callRatePercent);
+                        const isExpanded = expandedRows[`${dist.name}_${sm.code}`];
+                        const displayExpanded = isExpanded || isPrinting;
+                        const colspan = rawFiles.callRate ? 6 : 5;
+
+                        return (
+                          <React.Fragment key={sIdx}>
+                            <tr 
+                                onClick={() => toggleRow(dist.name, sm.code)} 
+                                className={`transition-colors cursor-pointer group break-inside-avoid ${isExpanded ? 'bg-indigo-50/30' : 'hover:bg-slate-50'}`}
+                            >
+                              <td className="px-5 py-4 font-bold text-indigo-900 align-middle flex items-center">
+                                <div className={`w-6 h-6 rounded-md flex items-center justify-center mr-3 transition-colors flex-shrink-0 ${isExpanded ? 'bg-indigo-100 text-indigo-600' : 'bg-slate-100 text-slate-400 group-hover:bg-indigo-50 group-hover:text-indigo-500'}`}>
+                                    {isExpanded ? <ChevronUp size={14} strokeWidth={3} /> : <ChevronDown size={14} strokeWidth={3} />}
+                                </div>
+                                {sm.code}
+                              </td>
+                              <td className="px-3 py-4 text-right align-middle text-slate-500 font-medium">{formatNumber(sm.target)}</td>
+                              <td className="px-3 py-4 text-right font-bold text-slate-800 align-middle">{formatNumber(sm.sales)}</td>
+                              <td className="px-5 py-4 align-middle w-48">
+                                <AchievementBar target={sm.target} sales={sm.sales} balance={sm.balance} />
+                              </td>
+                              {rawFiles.callRate && (
+                                  <td className="px-3 py-4 text-right align-middle">
+                                      {sm.callRatePercent !== undefined && sm.callRatePercent !== null && !isNaN(parseFloat(sm.callRatePercent)) ? (
+                                          <span className={`px-2.5 py-1 rounded-md text-[11px] font-bold shadow-sm border ${
+                                              parseFloat(sm.callRatePercent) >= 80 ? 'text-emerald-700 bg-emerald-50 border-emerald-100' :
+                                              parseFloat(sm.callRatePercent) >= 50 ? 'text-blue-700 bg-blue-50 border-blue-100' :
+                                              'text-rose-700 bg-rose-50 border-rose-100'
+                                          }`}>
+                                              {formatPercent(sm.callRatePercent, 1)}%
+                                          </span>
+                                      ) : '-'}
+                                  </td>
+                              )}
+                              <td className="px-4 py-4 align-middle">
+                                 <div className={`flex items-start text-[11px] font-semibold px-3 py-2 rounded-xl leading-snug border ${analysis.bg} ${analysis.color} ${analysis.bg.replace('50', '100').replace('bg-', 'border-')}`}>
+                                    <div className="mt-0.5 flex-shrink-0">{analysis.icon}</div>
+                                    <span>{analysis.text}</span>
+                                 </div>
+                              </td>
+                            </tr>
+                            
+                            {/* Brand Breakdown Expandable Section */}
+                            {(displayExpanded) && (
+                                <tr className="break-inside-avoid">
+                                    <td colSpan={colspan} className="p-0 border-b-0">
+                                        <div className="px-6 py-5 bg-gradient-to-b from-indigo-50/30 to-white shadow-[inset_0_4px_6px_-4px_rgba(0,0,0,0.05)] border-t border-indigo-50">
+                                            <div className="flex items-center mb-4">
+                                                <div className="p-1.5 bg-indigo-100 rounded-md mr-2 text-indigo-600">
+                                                    <Target size={14} strokeWidth={2.5} />
+                                                </div>
+                                                <h4 className="text-xs font-bold text-indigo-900 uppercase tracking-widest">Brand Performance Breakdown</h4>
+                                            </div>
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                                                {sm.brands.map((brand, bIdx) => (
+                                                    <div key={bIdx} className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex flex-col hover:border-indigo-200 hover:shadow-md transition-all duration-200 break-inside-avoid">
+                                                        <span className="font-extrabold text-slate-800 text-xs uppercase tracking-wide truncate mb-3">{brand.name}</span>
+                                                        
+                                                        <div className="grid grid-cols-2 gap-2 text-[10px] mb-3">
+                                                            <div className="bg-slate-50 p-2 rounded-lg border border-slate-100">
+                                                                <span className="text-slate-400 block mb-0.5 font-medium">Target</span>
+                                                                <span className="text-slate-700 font-bold">{formatNumber(brand.target)}</span>
+                                                            </div>
+                                                            <div className="bg-slate-50 p-2 rounded-lg border border-slate-100">
+                                                                <span className="text-slate-400 block mb-0.5 font-medium">Sales</span>
+                                                                <span className="text-slate-900 font-bold">{formatNumber(brand.sales)}</span>
+                                                            </div>
+                                                        </div>
+
+                                                        <div className="mt-auto pt-1">
+                                                            <AchievementBar target={brand.target} sales={brand.sales} balance={brand.balance} />
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    </td>
+                                </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Chart Section */}
+        <div className="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-slate-100 break-inside-avoid mb-8">
+           <div className="flex items-center gap-3 mb-8">
+             <div className="p-2 bg-purple-100 text-purple-600 rounded-lg"><TrendingUp size={20}/></div>
+             <h2 className="text-xl font-bold text-slate-800">Target vs Sales by Salesman</h2>
+          </div>
+          <div className="h-[450px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartData} margin={{ top: 20, right: 30, left: 20, bottom: 80 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                <XAxis 
+                  dataKey="displayName" 
+                  axisLine={false} 
+                  tickLine={false} 
+                  tick={{ fill: '#64748b', fontSize: 11, fontWeight: 500 }}
+                  angle={-45}
+                  textAnchor="end"
+                  interval={0}
+                />
+                <YAxis 
+                  axisLine={false} 
+                  tickLine={false} 
+                  tick={{ fill: '#64748b', fontSize: 12, fontWeight: 500 }}
+                  tickFormatter={(val) => `RM ${(val/1000).toFixed(0)}k`}
+                />
+                <RechartsTooltip 
+                  cursor={{ fill: '#f8fafc' }}
+                  contentStyle={{ borderRadius: '16px', border: '1px solid #e2e8f0', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)' }}
+                  formatter={(value, name) => [formatCurrency(value), name]}
+                  labelFormatter={(label) => <span className="font-bold text-slate-800 pb-2 border-b border-slate-100 block mb-2">{label}</span>}
+                />
+                <Legend wrapperStyle={{ paddingTop: '30px' }} iconType="circle"/>
+                <Bar dataKey="Target" fill="#cbd5e1" radius={[6, 6, 0, 0]} name="Target" maxBarSize={50} />
+                <Bar dataKey="Sales" fill="url(#colorSales)" radius={[6, 6, 0, 0]} name="Actual Sales" maxBarSize={50}>
+                   <LabelList dataKey="Achievement" position="top" formatter={(val) => `${val}%`} fill="#4f46e5" fontSize={11} fontWeight="bold" offset={10}/>
+                </Bar>
+                <defs>
+                  <linearGradient id="colorSales" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#818cf8" />
+                    <stop offset="100%" stopColor="#4f46e5" />
+                  </linearGradient>
+                </defs>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        {/* Brand Performance Summary (Main) */}
+        {rawFiles.main && processedMainData.length > 0 && (
+          <div className="space-y-6">
+            <div className="flex items-center gap-3 px-2">
+               <div className="p-2 bg-sky-100 text-sky-600 rounded-lg"><Layers size={20}/></div>
+               <h2 className="text-xl font-bold text-slate-800">Brand Performance Summary (Main)</h2>
+            </div>
+            
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+              {processedMainData.map((dist, dIdx) => (
+                 <div key={dIdx} className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden hover:shadow-md transition-shadow break-inside-avoid mb-8">
+                    <div className="p-6 border-b border-slate-100 bg-gradient-to-r from-sky-50 to-white">
+                        <h3 className="font-extrabold text-slate-800 text-xl truncate" title={dist.distributor}>
+                          {dist.distributor}
+                        </h3>
+                    </div>
+                    <div className="p-0 overflow-x-auto">
+                       <table className="w-full text-left text-sm whitespace-nowrap">
+                           <thead className="bg-slate-50 text-slate-500 border-b border-slate-100">
+                               <tr>
+                                   <th className="px-5 py-4 font-semibold uppercase tracking-wider text-xs">Brand</th>
+                                   <th className="px-4 py-4 font-semibold text-right uppercase tracking-wider text-xs">Gross Sales</th>
+                                   <th className="px-4 py-4 font-semibold text-right uppercase tracking-wider text-xs">Net (-Return)</th>
+                                   <th className="px-4 py-4 font-semibold text-right uppercase tracking-wider text-xs">Avg L6M</th>
+                                   <th className="px-4 py-4 font-semibold text-center uppercase tracking-wider text-xs">Dist</th>
+                                   <th className="px-4 py-4 font-semibold text-center uppercase tracking-wider text-xs">UBA</th>
+                                   <th className="px-4 py-4 font-semibold text-right uppercase tracking-wider text-xs">Avg/Outlet</th>
+                               </tr>
+                           </thead>
+                           <tbody className="divide-y divide-slate-50">
+                               {[
+                                   {key: 'PETPET', label: 'PET PET', color: 'indigo'},
+                                   {key: 'MAMYPOKO', label: 'MAMY POKO', color: 'blue'},
+                                   {key: 'SOFY', label: 'SOFY', color: 'rose'},
+                                   {key: 'CERTAINTY', label: 'CERTAINTY', color: 'emerald'},
+                                   {key: 'GRANDTOTAL', label: 'GRAND TOTAL', color: 'slate'}
+                               ].map((b, bIdx) => {
+                                   const bd = dist.brands[b.key];
+                                   if (!bd) return null;
+                                   return (
+                                   <tr key={bIdx} className={b.key === 'GRANDTOTAL' ? 'bg-slate-50/80 font-bold' : 'hover:bg-slate-50/50 transition-colors'}>
+                                       <td className={`px-5 py-3.5 font-bold text-${b.color}-700`}>{b.label}</td>
+                                       <td className="px-4 py-3.5 text-right">{formatNumber(bd.gross)}</td>
+                                       <td className={`px-4 py-3.5 text-right ${b.key === 'GRANDTOTAL' ? 'text-slate-900' : 'text-slate-700'}`}>{formatNumber(bd.net)}</td>
+                                       <td className="px-4 py-3.5 text-right text-slate-500">{formatNumber(bd.l6m)}</td>
+                                       <td className="px-4 py-3.5 text-center text-slate-600">{formatNumber(bd.dist)}</td>
+                                       <td className="px-4 py-3.5 text-center text-slate-600">{formatNumber(bd.uba)}</td>
+                                       <td className="px-4 py-3.5 text-right text-slate-500">{formatNumber(bd.avgOut)}</td>
+                                   </tr>
+                                   )
+                               })}
+                           </tbody>
+                       </table>
+                    </div>
+                 </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Top 10 Outlets by Distributor */}
+        {rawFiles.outlet && topOutletsData.length > 0 && (
+          <div className="space-y-6">
+            <div className="flex items-center gap-3 px-2">
+               <div className="p-2 bg-rose-100 text-rose-600 rounded-lg"><Store size={20}/></div>
+               <h2 className="text-xl font-bold text-slate-800">Top 10 Outlets by Sales Volume</h2>
+            </div>
+            
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+              {topOutletsData.map((dist, dIdx) => (
+                 <div key={dIdx} className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden hover:shadow-md transition-shadow break-inside-avoid mb-8">
+                    <div className="p-6 border-b border-slate-100 bg-gradient-to-r from-rose-50 to-white">
+                        <h3 className="font-extrabold text-slate-800 text-xl truncate" title={dist.distributor}>
+                          {dist.distributor}
+                        </h3>
+                    </div>
+                    <div className="p-0 overflow-x-auto">
+                       <table className="w-full text-left text-sm whitespace-nowrap">
+                           <thead className="bg-slate-50 text-slate-500 border-b border-slate-100">
+                               <tr>
+                                   <th className="px-6 py-4 font-semibold w-16 text-center uppercase tracking-wider text-xs">Rank</th>
+                                   <th className="px-6 py-4 font-semibold uppercase tracking-wider text-xs">Outlet Name</th>
+                                   <th className="px-4 py-4 font-semibold text-right uppercase tracking-wider text-xs">Total Sales</th>
+                               </tr>
+                           </thead>
+                           <tbody className="divide-y divide-slate-50">
+                               {dist.outlets.length === 0 ? (
+                                  <tr>
+                                      <td colSpan={3} className="px-6 py-8 text-center text-slate-400">No outlet data found for this distributor.</td>
+                                  </tr>
+                               ) : dist.outlets.map((out, oIdx) => (
+                                   <tr key={oIdx} className="hover:bg-rose-50/30 transition-colors">
+                                       <td className="px-6 py-3.5 text-center">
+                                           <span className={`inline-flex items-center justify-center w-8 h-8 rounded-full text-sm font-bold shadow-sm ${
+                                              oIdx === 0 ? 'bg-gradient-to-br from-yellow-300 to-amber-500 text-white' : 
+                                              oIdx === 1 ? 'bg-gradient-to-br from-slate-200 to-slate-400 text-white' : 
+                                              oIdx === 2 ? 'bg-gradient-to-br from-orange-300 to-orange-500 text-white' : 
+                                              'bg-slate-100 text-slate-500 border border-slate-200'
+                                            }`}>
+                                              {oIdx + 1}
+                                           </span>
+                                       </td>
+                                       <td className="px-6 py-3.5 font-bold text-slate-700">{out.location}</td>
+                                       <td className="px-4 py-3.5 text-right font-black text-slate-900">{formatCurrency(out.total)}</td>
+                                   </tr>
+                               ))}
+                           </tbody>
+                       </table>
+                    </div>
+                 </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+      </div>
+    </div>
+  );
+}
